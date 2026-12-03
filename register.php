@@ -20,6 +20,7 @@ $old = ['username' => '', 'email' => '', 'first_name' => '', 'last_name' => '',
         'contact_number' => '', 'address' => ''];
 
 if (!$previousLogin && $_SERVER['REQUEST_METHOD'] === 'POST') {
+    $inline = ($_SERVER['HTTP_ACCEPT'] ?? '') === 'application/json';
     csrf_check();
     $proof = null;
     try {
@@ -66,10 +67,11 @@ if (!$previousLogin && $_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     if (empty($errors)) {
-        $stmt = $pdo->prepare('SELECT id FROM users WHERE username = ? OR email = ?');
-        $stmt->execute([$old['username'], $old['email']]);
-        if ($stmt->fetch()) {
-            $errors[] = 'That username or email is already registered.';
+        $stmt = $pdo->prepare('SELECT username = ? AS username_taken, email = ? AS email_taken FROM users WHERE username = ? OR email = ?');
+        $stmt->execute([$old['username'], $old['email'], $old['username'], $old['email']]);
+        foreach ($stmt as $match) {
+            if ($match['email_taken']) { $errors[] = 'This email is already registered. Sign in or use another email address.'; }
+            if ($match['username_taken']) { $errors[] = 'This username is already registered. Choose another username.'; }
         }
     }
 
@@ -111,13 +113,24 @@ if (!$previousLogin && $_SERVER['REQUEST_METHOD'] === 'POST') {
                 'user_id' => (int)$userId, 'email' => $old['email'],
                 'password_fingerprint' => hash('sha256', $hash), 'started_at' => time(), 'token' => $token,
             ];
+            if ($inline) {
+                header('Content-Type: application/json');
+                echo json_encode(['registered' => true]);
+                exit;
+            }
             header('Location: verify_email.php');
             exit();
 
         } catch (Throwable $e) {
             if ($pdo->inTransaction()) { $pdo->rollBack(); }
-            $errors[] = 'Registration could not be completed. You can try again with the same email and username. Please select your proof file again.';
+            $errors[] = 'Registration could not be completed. Please try again.';
         }
+    }
+    if ($inline) {
+        http_response_code(422);
+        header('Content-Type: application/json');
+        echo json_encode(['errors' => $errors]);
+        exit;
     }
 }
 ?>
@@ -169,7 +182,8 @@ if (!$previousLogin && $_SERVER['REQUEST_METHOD'] === 'POST') {
                 </div>
             <?php endif; ?>
 
-            <form method="POST" class="auth-form" enctype="multipart/form-data">
+            <div id="registration-feedback" class="auth-alert auth-alert-error" role="alert" tabindex="-1" hidden style="display:none"></div>
+            <form id="resident-registration" method="POST" class="auth-form" enctype="multipart/form-data">
                 <?= csrf_field() ?>
                 <div class="auth-row">
                     <div class="auth-group">
@@ -284,5 +298,40 @@ if (!$previousLogin && $_SERVER['REQUEST_METHOD'] === 'POST') {
 
     </div>
 <script src="assets/js/address-picker.js"></script>
+<script>
+document.getElementById('resident-registration')?.addEventListener('submit', async event => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const button = form.querySelector('[type="submit"]');
+    if (button.disabled) return;
+    button.disabled = true;
+    const feedback = document.getElementById('registration-feedback');
+    function show(message) {
+        feedback.textContent = message;
+        feedback.hidden = false;
+        feedback.style.display = '';
+        feedback.focus();
+    }
+    try {
+        const response = await fetch(form.action, {
+            method: 'POST', headers: {Accept: 'application/json'}, body: new FormData(form)
+        });
+        if (!response.headers.get('content-type')?.includes('application/json')) {
+            show('Your session may have expired. Open OneLara in another tab to check your account before retrying.');
+            return;
+        }
+        const result = await response.json();
+        if (response.ok && result.registered) {
+            location.assign('verify_email.php');
+            return;
+        }
+        show(result.errors?.join(' ') || 'Registration could not be completed. Please try again.');
+    } catch {
+        show('Could not confirm registration. Check your connection and email before retrying.');
+    } finally {
+        button.disabled = false;
+    }
+});
+</script>
 </body>
 </html>
