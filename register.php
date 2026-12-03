@@ -4,8 +4,14 @@ require_once __DIR__ . '/residency_proof.php';
 require_once __DIR__ . '/address.php';
 require_once __DIR__ . '/registration_email.php';
 
-if (is_logged_in()) {
-    header('Location: dashboard_redirect.php');
+$previousLogin = is_logged_in();
+if ($previousLogin && $_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'start_registration') {
+    csrf_token();
+    csrf_check();
+    log_activity($pdo, 'logout', 'users', $_SESSION['user_id']);
+    $_SESSION = [];
+    session_regenerate_id(true);
+    header('Location: register.php', true, 303);
     exit();
 }
 
@@ -13,7 +19,7 @@ $errors = [];
 $old = ['username' => '', 'email' => '', 'first_name' => '', 'last_name' => '',
         'contact_number' => '', 'address' => ''];
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+if (!$previousLogin && $_SERVER['REQUEST_METHOD'] === 'POST') {
     csrf_check();
     $proof = null;
     try {
@@ -142,6 +148,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         </div>
 
         <div class="auth-card">
+            <?php if ($previousLogin): ?>
+            <div class="auth-form-header">
+                <h2>Create a resident account</h2>
+                <p>This browser is already signed in. Sign out to start a new registration.</p>
+            </div>
+            <form method="post" class="auth-form">
+                <?= csrf_field() ?>
+                <button type="submit" name="action" value="start_registration" class="auth-btn">Sign out and register</button>
+            </form>
+            <?php else: ?>
             <div class="auth-form-header">
                 <h2>Create Account</h2>
                 <p>Upload your proof of residency and verify your email with a one-time code. An administrator will then review your proof before approving your account.</p>
@@ -267,6 +283,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             </form>
 
             <p class="auth-footer">Already have an account? <a href="login.php">Log in</a></p>
+            <?php endif; ?>
         </div>
 
     </div>
