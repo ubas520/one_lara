@@ -64,6 +64,10 @@ function smtp_mail_create(array $settings): PHPMailer {
 
 function smtp_mail_send(string $recipient, string $subject, string $body): bool {
     if (!filter_var($recipient, FILTER_VALIDATE_EMAIL)) { return false; }
+    $apiKey = getenv('ONELARA_BREVO_API_KEY');
+    if ($apiKey !== false && trim($apiKey) !== '') {
+        return brevo_mail_send($apiKey, $recipient, $subject, $body);
+    }
     try {
         $mailer = smtp_mail_create(smtp_mail_settings());
         $mailer->addAddress($recipient);
@@ -75,4 +79,42 @@ function smtp_mail_send(string $recipient, string $subject, string $body): bool 
         error_log('OneLara SMTP delivery failed. Check mail configuration and provider availability.');
         return false;
     }
+}
+
+function brevo_mail_send(string $apiKey, string $recipient, string $subject, string $body): bool {
+    $from = getenv('ONELARA_MAIL_FROM');
+    if (preg_match('/[\r\n]/', $apiKey) || !filter_var($from, FILTER_VALIDATE_EMAIL)) {
+        error_log('OneLara Brevo sender configuration is invalid.');
+        return false;
+    }
+    try {
+        $payload = json_encode([
+            'sender' => ['email' => $from, 'name' => smtp_mail_settings()['from_name']],
+            'to' => [['email' => $recipient]],
+            'subject' => $subject,
+            'textContent' => $body,
+        ], JSON_THROW_ON_ERROR);
+        $context = stream_context_create(['http' => [
+            'method' => 'POST',
+            'header' => [
+                'api-key: ' . trim($apiKey),
+                'Content-Type: application/json',
+            ],
+            'content' => $payload,
+            'timeout' => 15,
+            'ignore_errors' => true,
+            'follow_location' => 0,
+        ]]);
+        $response = @file_get_contents('https://api.brevo.com/v3/smtp/email', false, $context);
+        $status = $http_response_header[0] ?? '';
+        if ($response !== false && preg_match('/^HTTP\/\S+ 2\d\d\b/', $status)
+            && !empty(json_decode($response, true)['messageId'])) {
+            return true;
+        }
+        preg_match('/^HTTP\/\S+ (\d{3})\b/', $status, $match);
+        error_log('OneLara Brevo delivery failed. HTTP status: ' . ($match[1] ?? 'unavailable'));
+    } catch (Throwable $e) {
+        error_log('OneLara Brevo request failed.');
+    }
+    return false;
 }
