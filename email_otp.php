@@ -24,7 +24,8 @@ function email_otp_issue(PDO $pdo, int $userId, string $email, ?callable $sender
     $now = time();
     $token = bin2hex(random_bytes(32));
     $code = (string)random_int(100000, 999999);
-    $pdo->beginTransaction();
+    $ownsTransaction = !$pdo->inTransaction();
+    if ($ownsTransaction) { $pdo->beginTransaction(); }
     try {
         $row = email_otp_row($pdo, $userId);
         if ($row && $now - (int)$row['last_sent'] < 60) {
@@ -45,9 +46,9 @@ function email_otp_issue(PDO $pdo, int $userId, string $email, ?callable $sender
             $pdo->prepare('INSERT INTO login_email_otps (token_hash, code_hash, expires_at, last_sent, window_start, send_count, user_id) VALUES (?, ?, ?, ?, ?, ?, ?)')->execute($values);
         }
         // Persist throttling even when the mail service fails. No usable code exists yet.
-        $pdo->commit();
+        if ($ownsTransaction) { $pdo->commit(); }
     } catch (Throwable $e) {
-        if ($pdo->inTransaction()) { $pdo->rollBack(); }
+        if ($ownsTransaction && $pdo->inTransaction()) { $pdo->rollBack(); }
         throw $e;
     }
     if (!(($sender ?? 'email_otp_send')($email, $code))) {

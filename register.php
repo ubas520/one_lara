@@ -103,24 +103,20 @@ if (!$previousLogin && $_SERVER['REQUEST_METHOD'] === 'POST') {
             $stmt = $pdo->prepare('INSERT INTO residency_proofs (resident_id, proof_type, mime_type, file_data) VALUES (?, ?, ?, ?)');
             $stmt->execute([$residentId, $proof['type'], $proof['mime'], $proof['data']]);
             log_activity($pdo, 'resident_registered', 'users', $userId);
+            $token = email_otp_issue($pdo, (int)$userId, $old['email']);
             $pdo->commit();
 
             session_regenerate_id(true);
             $_SESSION['registration_email'] = [
                 'user_id' => (int)$userId, 'email' => $old['email'],
-                'password_fingerprint' => hash('sha256', $hash), 'started_at' => time(), 'token' => '',
+                'password_fingerprint' => hash('sha256', $hash), 'started_at' => time(), 'token' => $token,
             ];
-            try {
-                $_SESSION['registration_email']['token'] = email_otp_issue($pdo, (int)$userId, $old['email']);
-            } catch (Throwable $e) {
-                $_SESSION['registration_email_notice'] = 'Your registration and proof are saved, but the code could not be sent. Request a code below; you do not need to register again.';
-            }
             header('Location: verify_email.php');
             exit();
 
-        } catch (Exception $e) {
+        } catch (Throwable $e) {
             if ($pdo->inTransaction()) { $pdo->rollBack(); }
-            $errors[] = DEBUG_MODE ? $e->getMessage() : 'Something went wrong. Please try again.';
+            $errors[] = 'Registration could not be completed. You can try again with the same email and username. Please select your proof file again.';
         }
     }
 }
