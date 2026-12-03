@@ -39,10 +39,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $message = 'Contact number must be a valid PH mobile number: 11 digits starting with 09 (e.g. 09171234567).';
             $messageType = 'danger';
         } else {
-            $stmt = $pdo->prepare('SELECT id FROM users WHERE username = ? OR email = ?');
-            $stmt->execute([$username, $email]);
+            $stmt = $pdo->prepare('SELECT id FROM users WHERE username = ?');
+            $stmt->execute([$username]);
             if ($stmt->fetch()) {
-                $message = 'That username or email is already taken.';
+                $message = 'That username is already taken.';
                 $messageType = 'danger';
             } else {
                

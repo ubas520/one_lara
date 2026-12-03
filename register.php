@@ -67,11 +67,10 @@ if (!$previousLogin && $_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     if (empty($errors)) {
-        $stmt = $pdo->prepare('SELECT username = ? AS username_taken, email = ? AS email_taken FROM users WHERE username = ? OR email = ?');
-        $stmt->execute([$old['username'], $old['email'], $old['username'], $old['email']]);
-        foreach ($stmt as $match) {
-            if ($match['email_taken']) { $errors[] = 'This email is already registered. Sign in or use another email address.'; }
-            if ($match['username_taken']) { $errors[] = 'This username is already registered. Choose another username.'; }
+        $stmt = $pdo->prepare('SELECT id FROM users WHERE username = ?');
+        $stmt->execute([$old['username']]);
+        if ($stmt->fetchColumn()) {
+            $errors[] = 'This username is already registered. Choose another username.';
         }
     }
 

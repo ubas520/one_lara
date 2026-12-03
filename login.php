@@ -22,9 +22,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } else {
         $username = is_string($_POST['username'] ?? null) ? trim($_POST['username']) : '';
         $password = is_string($_POST['password'] ?? null) ? $_POST['password'] : '';
-        $stmt = $pdo->prepare('SELECT u.id, u.username, u.email, u.password_hash, u.is_active, r.role_name FROM users u JOIN roles r ON r.id = u.role_id WHERE u.username = ? OR u.email = ?');
-        $stmt->execute([$username, $username]);
+        $accountQuery = 'SELECT u.id, u.username, u.email, u.password_hash, u.is_active, r.role_name FROM users u JOIN roles r ON r.id = u.role_id';
+        $stmt = $pdo->prepare($accountQuery . ' WHERE u.username = ?');
+        $stmt->execute([$username]);
         $user = $stmt->fetch();
+        if (!$user && filter_var($username, FILTER_VALIDATE_EMAIL)) {
+            $stmt = $pdo->prepare($accountQuery . ' WHERE u.email = ? LIMIT 2');
+            $stmt->execute([$username]);
+            $matches = $stmt->fetchAll();
+            $user = count($matches) === 1 ? $matches[0] : false;
+        }
         if ($user && password_verify($password, $user['password_hash'])) {
             $reviewError = $user['role_name'] === 'resident' ? registration_login_error($pdo, (int)$user['id']) : null;
             $registration = null;
@@ -64,7 +71,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } else {
             $_SESSION['login_attempts']++;
             $_SESSION['last_attempt'] = time();
-            $error = 'Invalid username or password.';
+            $error = 'Invalid login. If you share an email address, enter your own username and password.';
             log_activity($pdo, 'login_failed', 'users', null, 'attempted username: ' . $username);
         }
     }
