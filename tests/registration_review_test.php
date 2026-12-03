@@ -21,6 +21,7 @@ $pdo = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE
 $pdo->exec('CREATE TABLE roles (id INTEGER, role_name TEXT);
 CREATE TABLE users (id INTEGER, role_id INTEGER, is_active INTEGER, email TEXT);
 CREATE TABLE registration_email_verifications (user_id INTEGER, email TEXT, verified_at TEXT);
+CREATE TABLE login_email_otps (user_id INTEGER);
 CREATE TABLE residents (id INTEGER, user_id INTEGER, is_verified INTEGER);
 CREATE TABLE residency_proofs (resident_id INTEGER);
 CREATE TABLE resident_registrations (user_id INTEGER, status TEXT, review_reason TEXT, reviewed_by INTEGER, reviewed_at TEXT);
@@ -46,7 +47,10 @@ check((int)$pdo->query('SELECT is_active FROM users WHERE id = 1')->fetchColumn(
 check((int)$pdo->query('SELECT reviewed_by FROM resident_registrations WHERE user_id = 1')->fetchColumn() === 99, 'reviewer recorded');
 rejected(fn() => review_resident_registration($pdo, 1, 'rejected', 'Duplicate decision', true), 'duplicate review rejected');
 rejected(fn() => review_resident_registration($pdo, 2, 'rejected', '', true), 'rejection requires reason');
+$pdo->exec("INSERT INTO registration_email_verifications VALUES (2, 'resident@example.com', NULL); INSERT INTO login_email_otps VALUES (2)");
 review_resident_registration($pdo, 2, 'rejected', 'Address not visible', true);
+check((int)$pdo->query('SELECT COUNT(*) FROM users WHERE id = 2 AND email IS NULL')->fetchColumn() === 1, 'rejection releases the account email');
+check((int)$pdo->query('SELECT COUNT(*) FROM registration_email_verifications WHERE user_id = 2')->fetchColumn() === 0 && (int)$pdo->query('SELECT COUNT(*) FROM login_email_otps WHERE user_id = 2')->fetchColumn() === 0, 'rejection clears verification details and codes');
 check(str_contains(registration_login_error($pdo, 2), 'Address not visible'), 'rejected login explains reason');
 check((int)$pdo->query('SELECT is_active FROM users WHERE id = 2')->fetchColumn() === 0, 'rejected account stays inactive');
 $failAudit = true;

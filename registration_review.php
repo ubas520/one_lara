@@ -6,7 +6,7 @@ function registration_login_error(PDO $pdo, int $userId): ?string {
     $review = $stmt->fetch();
     if (!$review || $review['status'] === 'approved') { return null; }
     if ($review['status'] === 'rejected') {
-        return 'Your registration was not approved. Reason: ' . $review['review_reason'] . ' Contact the barangay office for assistance.';
+        return 'Your registration was not approved. Reason: ' . $review['review_reason'] . ' You may register again with the same email and a new username.';
     }
     return 'Your registration is pending. A system administrator must verify your proof of residency before you can sign in.';
 }
@@ -20,7 +20,7 @@ function review_resident_registration(PDO $pdo, int $userId, string $decision, s
     }
     if (!$proofReviewed) { throw new RuntimeException('Review the proof and confirm that you have checked it.'); }
     $reason = trim($reason);
-    if (($decision === 'rejected' && $reason === '') || mb_strlen($reason) > 1000) {
+    if (($decision === 'rejected' && $reason === '') || preg_match('/\A.{0,1000}\z/us', $reason) !== 1) {
         throw new RuntimeException('Provide a rejection reason of up to 1,000 characters.');
     }
     $pdo->beginTransaction();
@@ -38,6 +38,11 @@ function review_resident_registration(PDO $pdo, int $userId, string $decision, s
         $stmt->execute([$decision, $reason ?: null, $_SESSION['user_id'], $userId]);
         if ($stmt->rowCount() !== 1) { throw new RuntimeException('This registration has already been reviewed. Reload the page.'); }
         $pdo->prepare('UPDATE users SET is_active = ? WHERE id = ?')->execute([$decision === 'approved' ? 1 : 0, $userId]);
+        if ($decision === 'rejected') {
+            $pdo->prepare('UPDATE users SET email = NULL WHERE id = ?')->execute([$userId]);
+            $pdo->prepare('DELETE FROM registration_email_verifications WHERE user_id = ?')->execute([$userId]);
+            $pdo->prepare('DELETE FROM login_email_otps WHERE user_id = ?')->execute([$userId]);
+        }
         $pdo->prepare('UPDATE residents SET is_verified = ? WHERE id = ?')->execute([$decision === 'approved' ? 1 : 0, $residentId]);
         log_activity($pdo, 'registration_' . $decision, 'users', $userId, $reason ?: null);
         $pdo->commit();

@@ -52,9 +52,11 @@ $reviews = $pdo->query("SELECT rr.*, r.id AS resident_id, r.first_name, r.last_n
 <article class="review-card">
 <h2><?= e($review['first_name'] . ' ' . $review['last_name']) ?></h2>
 <p><strong>Status:</strong> <?= e(ucfirst($review['status'])) ?> &middot; Submitted <?= e($review['created_at']) ?></p>
-<p><strong>Email:</strong> <?= e($review['email']) ?></p>
+<p><strong>Email:</strong> <?= e($review['email'] ?? 'Released for re-registration') ?></p>
 <?php $emailReady = !$review['email_verification_required'] || ($review['email_verified_at'] && $review['verification_email'] === $review['email']); ?>
+<?php if ($review['status'] !== 'rejected'): ?>
 <p><strong>Email verification:</strong> <?= !$review['email_verification_required'] ? 'Existing account — not required' : ($emailReady ? 'Verified' : 'Waiting for resident to verify email') ?></p>
+<?php endif; ?>
 <p><strong>Address:</strong> <?= e($review['address']) ?></p>
 <?php if ($review['proof_type']): ?>
 <p><a href="view_residency_proof.php?id=<?= (int)$review['resident_id'] ?>" target="_blank" rel="noopener">View <?= $review['proof_type'] === 'id' ? 'ID' : 'utility bill' ?> proof (opens a new tab)</a></p>
